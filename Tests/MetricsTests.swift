@@ -9,6 +9,10 @@ import Foundation
 struct MetricsTests {
     static func main() {
         let suite = TestSuite()
+        if Array(CommandLine.arguments.dropFirst()) == ["--finder-run-loop-test"] {
+            FinderNewFileTests.checkMainRunLoopWakeup(suite)
+            suite.finish()
+        }
         let groups: [(String, () -> Void)] = [
             ("harness", {
                 TestHarnessTests.run(suite)
@@ -51,6 +55,7 @@ struct MetricsTests {
             ("app-management", {
                 AppManagementFeatureTests.run(suite)
                 DiskImageHomebrewTests.run(suite)
+                AppUsageMeasurementTests.run(suite)
             }),
             ("window-layout", { WindowLayoutFeatureTests.run(suite) }),
             ("media", { MediaFeatureTests.run(suite) }),
