@@ -1,8 +1,7 @@
 name: Sync upstream
 
-# Daily: merge vorssaint/vorssaint-utils main into this fork. Only when that
-# brings new commits does it start a new Intel build (a push made with
-# GITHUB_TOKEN does not trigger the build on its own).
+# Daily: merge vorssaint/vorssaint-utils main into this fork. An Intel build
+# starts only when vorssaint has published a release this fork has no build of.
 on:
   schedule:
     - cron: "17 3 * * *"
@@ -17,17 +16,29 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Merge upstream
-        id: merge
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main
+
+      - name: Build a new upstream release
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          result="$(gh api -X POST "repos/$GITHUB_REPOSITORY/merge-upstream" -f branch=main)"
-          echo "$result"
-          echo "type=$(jq -r .merge_type <<<"$result")" >> "$GITHUB_OUTPUT"
-
-      - name: Build new Intel release
-        if: steps.merge.outputs.type != 'none'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh workflow run universal-build.yml --repo "$GITHUB_REPOSITORY" --ref main
+          tag="$(gh release view --repo vorssaint/vorssaint-utils --json tagName -q .tagName)"
+          built="$(gh release list --repo "$GITHUB_REPOSITORY" --limit 200 --json tagName \
+            -q "[.[].tagName | select(startswith(\"$tag-build.\"))] | length")"
+          if [[ "$built" != 0 ]]; then
+            echo "$tag is already built."
+            exit 0
+          fi
+          # The build is tagged with main's app version: wait until it matches the
+          # release, or every day would build again under the wrong version.
+          version="$(gh api "repos/$GITHUB_REPOSITORY/contents/Resources/Info.plist?ref=main" \
+            -H "Accept: application/vnd.github.raw" \
+            | grep -A1 CFBundleShortVersionString | sed -n 's/.*<string>\(.*\)<\/string>.*/\1/p')"
+          if [[ "v$version" != "$tag" ]]; then
+            echo "main is at $version, not $tag yet."
+            exit 0
+          fi
+          gh workflow run universal-build.yml --repo "$GITHUB_REPOSITORY" --ref main

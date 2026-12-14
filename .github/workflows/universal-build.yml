@@ -1,10 +1,8 @@
 name: Intel build
 
-# Every push to main builds the Intel (x86_64) app and
-# publishes the DMG as a GitHub release, so it can be downloaded from Releases.
+# Builds the Intel (x86_64) app and publishes the DMG as a GitHub release.
+# Started by Sync upstream when vorssaint publishes a new release, or by hand.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -53,17 +51,19 @@ jobs:
           # Strip @ from handles: a release body would notify every upstream contributor.
           unmention() { sed -E 's/(^|[^[:alnum:]_])@([[:alnum:]-]+)/\1\2/g'; }
           {
-            echo "Intel (x86_64) build of ${GITHUB_SHA::7}. Not notarized: after the first launch, allow it in System Settings → Privacy & Security → Open Anyway."
-            echo
-            # The Unreleased section when it has entries, then the newest release's.
-            awk '/^## \[/{n++} n==1{u=u $0 "\n"; if(!/^## \[/ && /[^[:space:]]/) b=1; next} n==2{if(b){printf "%s",u; b=0} print} n>2{exit}' CHANGELOG.md | unmention
+            # The in-app update window reads this as a changelog and stops at the next
+            # "## [" heading, so only "###" headings go in here.
+            awk -v head="## [$version]" 'index($0, head) == 1 { f = 1; next } /^## \[/ { if (f) exit } f' CHANGELOG.md | unmention
             if [[ -n "$prev" ]] && git rev-parse -q --verify "refs/tags/$prev" >/dev/null; then
               echo
-              echo "## Commits since $prev"
+              echo "### Commits since $prev"
               git log --no-merges --format='- %s' "$prev..HEAD" | head -60 | unmention
             fi
+            echo
+            echo "### Install"
+            echo "Intel (x86_64) build of ${GITHUB_SHA::7}. Not notarized: after the first launch, allow it in System Settings → Privacy & Security → Open Anyway."
           } > notes.md
           gh release create "$tag" dist/*.dmg \
             --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" \
-            --title "Vorssaint $version (Intel build $GITHUB_RUN_NUMBER)" \
+            --title "Vorssaint $version" \
             --notes-file notes.md
